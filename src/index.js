@@ -4,7 +4,7 @@ const express = require('express')
 const socketio = require('socket.io')
 const Filter = require('bad-words')
 const { generateMessage, generateLocationMessage } = require('./utils/messages')
-const { addUser, removeUser, getUser, getUsersInRoom } = require('./utils/users')
+const { isValidRoom, addUser, removeUser, getUser, getUsersInRoom } = require('./utils/users')
 
 const app = express()
 const server = http.createServer(app)
@@ -12,6 +12,12 @@ const io = socketio(server)
 
 const port = process.env.PORT || 3000
 const publicDirectoryPath = path.join(__dirname, '../public')
+const maxMessageLength = 1000
+
+// Clients can leave out the acknowledgement callback
+const ensureCallback = (callback) => typeof callback === 'function' ? callback : () => {}
+
+const isCoordinate = (value, limit) => Number.isFinite(value) && Math.abs(value) <= limit
 
 app.use(express.static(publicDirectoryPath))
 
@@ -28,15 +34,17 @@ io.on('connection', (socket) => {
     // })
 
     // socket.on('join', ({ username, room }) => {
-    socket.on('join', (options, callback) => {        
+    socket.on('join', (options, callback) => {
+        callback = ensureCallback(callback)
+        const { username, room: requestedRoom } = options || {}
         const currentUser = getUser(socket.id)
 
         if (currentUser) {
-            if (typeof options.room !== 'string' || !options.room.trim()) {
-                return callback('Room is required!')
+            if (!isValidRoom(requestedRoom)) {
+                return callback('Room does not exist!')
             }
 
-            const room = options.room.trim().toLowerCase()
+            const room = requestedRoom.trim().toLowerCase()
             const existingUser = getUsersInRoom(room).find((user) => {
                 return user.id !== socket.id && user.username === currentUser.username
             })
@@ -54,6 +62,9 @@ io.on('connection', (socket) => {
             currentUser.room = room
             socket.join(room)
 
+            // Acknowledge first: the client clears the old room's messages before new ones arrive
+            callback()
+
             io.to(previousRoom).emit('message', generateMessage('Admin', `${currentUser.username} has left!`))
             io.to(previousRoom).emit('roomData', {
                 room: previousRoom,
@@ -65,10 +76,10 @@ io.on('connection', (socket) => {
                 room,
                 users: getUsersInRoom(room)
             })
-            return callback()
+            return
         }
 
-        const { error, user } = addUser({ id: socket.id, ...options })
+        const { error, user } = addUser({ id: socket.id, username, room: requestedRoom })
 
         if (error) {
             return callback(error)
@@ -99,7 +110,21 @@ io.on('connection', (socket) => {
     //socket.broadcast.emit('message', generateMessage('A new user has joined!'))
 
     socket.on('sendMessage', (message, callback) => {
-        const user = getUser(socket.id)        
+        callback = ensureCallback(callback)
+        const user = getUser(socket.id)
+
+        if (!user) {
+            return callback('You are not in a room. Please try again in a moment.')
+        }
+
+        if (typeof message !== 'string' || !message.trim()) {
+            return callback('Message cannot be empty!')
+        }
+
+        if (message.length > maxMessageLength) {
+            return callback(`Message must be ${maxMessageLength} characters or fewer!`)
+        }
+
         const filter = new Filter()
 
         if (filter.isProfane(message)) {
@@ -113,8 +138,20 @@ io.on('connection', (socket) => {
     })
 
     socket.on('sendLocation', (xcoords, callback) => {
-        const user = getUser(socket.id)        
-        io.to(user.room).emit('locationMessage', generateLocationMessage(user.username, `https://google.com/maps?q=${xcoords.latitude},${xcoords.longitude}`))        
+        callback = ensureCallback(callback)
+        const user = getUser(socket.id)
+
+        if (!user) {
+            return callback('You are not in a room. Please try again in a moment.')
+        }
+
+        const { latitude, longitude } = xcoords || {}
+
+        if (!isCoordinate(latitude, 90) || !isCoordinate(longitude, 180)) {
+            return callback('Invalid location!')
+        }
+
+        io.to(user.room).emit('locationMessage', generateLocationMessage(user.username, `https://google.com/maps?q=${latitude},${longitude}`))
         // io.emit('locationMessage', generateLocationMessage(`https://google.com/maps?q=${xcoords.latitude},${xcoords.longitude}`))
         // io.emit('message', `Location: ${xcoords.latitude}, ${xcoords.longitude}`)
         callback()

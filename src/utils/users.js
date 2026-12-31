@@ -1,8 +1,22 @@
 const users = []
 
+const availableRooms = ['a', 'b', 'c']
+const reservedUsernames = ['admin']
+const maxUsernameLength = 30
+
 // addUser, removeUser, getUser, getUsersInRoom
 
+const isValidRoom = (room) => {
+    return typeof room === 'string' && availableRooms.includes(room.trim().toLowerCase())
+}
+
 const addUser = ({ id, username, room }) => {
+    if (typeof username !== 'string' || typeof room !== 'string') {
+        return {
+            error: 'Username and room are required!'
+        }
+    }
+
     // Clean the data
     username = username.trim().toLowerCase()
     room = room.trim().toLowerCase()
@@ -11,6 +25,24 @@ const addUser = ({ id, username, room }) => {
     if (!username || !room) {
         return {
             error: 'Username and room are required!'
+        }
+    }
+
+    if (username.length > maxUsernameLength) {
+        return {
+            error: `Username must be ${maxUsernameLength} characters or fewer!`
+        }
+    }
+
+    if (reservedUsernames.includes(username)) {
+        return {
+            error: 'Username is reserved!'
+        }
+    }
+
+    if (!isValidRoom(room)) {
+        return {
+            error: 'Room does not exist!'
         }
     }
 
@@ -50,6 +82,7 @@ const getUsersInRoom = (room) => {
 }
 
 module.exports = {
+    isValidRoom,
     addUser,
     removeUser,
     getUser,

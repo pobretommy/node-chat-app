@@ -30,6 +30,10 @@ const room = availableRooms.includes(normalizedRequestedRoom)
     : availableRooms[0]
 let currentRoom
 
+const ackTimeout = 5000
+const rejoinDelay = 3000
+const maxRejoinAttempts = 20
+
 const autoscroll = () => {
     // New message element
     const $newMessage = $messages.lastElementChild
@@ -95,7 +99,10 @@ document.querySelector('#sidebar').addEventListener('change', (e) => {
         if (error) {
             alert(error)
             e.target.value = currentRoom
+            return
         }
+
+        $messages.innerHTML = ''
     })
 })
 
@@ -107,15 +114,19 @@ $messageForm.addEventListener('submit', (e) => {
 
     const message = e.target.elements.message.value
 
-    socket.emit('sendMessage', message, (error) => {
+    socket.timeout(ackTimeout).emit('sendMessage', message, (timeoutError, error) => {
         $messageFormButton.removeAttribute('disabled')
-        $messageFormInput.value = ''
-        $messageFormInput.focus()        
+        $messageFormInput.focus()
 
-        if (error) {
-            return console.log(error)
+        if (timeoutError) {
+            return alert('No response from the server. Your message may not have been sent.')
         }
 
+        if (error) {
+            return alert(error)
+        }
+
+        $messageFormInput.value = ''
         console.log('Message delivered!')
     })
 })
@@ -129,20 +140,53 @@ $sendLocationButton.addEventListener('click', () => {
 
     navigator.geolocation.getCurrentPosition((position) => {
         //console.log(position)
-        socket.emit('sendLocation', {
+        socket.timeout(ackTimeout).emit('sendLocation', {
             latitude: position.coords.latitude,
             longitude: position.coords.longitude
-        }, () => {
-            $sendLocationButton.removeAttribute('disabled')            
-            console.log('Location shared!')  
+        }, (timeoutError, error) => {
+            $sendLocationButton.removeAttribute('disabled')
+
+            if (timeoutError) {
+                return alert('No response from the server. Your location may not have been shared.')
+            }
+
+            if (error) {
+                return alert(error)
+            }
+
+            console.log('Location shared!')
         })
+    }, (error) => {
+        $sendLocationButton.removeAttribute('disabled')
+        alert(`Unable to get your location: ${error.message}`)
     })
 })
 
-// socket.emit('join', { username, room })
-socket.emit('join', { username, room }, (error) => {
-    if (error) {
+let rejoinTimer
+
+const joinRoom = (attempt = 1) => {
+    socket.emit('join', { username, room: currentRoom || room }, (error) => {
+        if (!error) {
+            return
+        }
+
+        // After a dropped connection, the server can hold our username until the old socket times out
+        if (currentRoom && attempt < maxRejoinAttempts) {
+            rejoinTimer = setTimeout(() => joinRoom(attempt + 1), rejoinDelay)
+            return
+        }
+
         alert(error)
         location.href = '/'
-    }
+    })
+}
+
+// Runs on the first connection and on every reconnection
+socket.on('connect', () => {
+    clearTimeout(rejoinTimer)
+    joinRoom()
+})
+
+socket.on('disconnect', () => {
+    clearTimeout(rejoinTimer)
 })
