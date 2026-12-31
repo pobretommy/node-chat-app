@@ -22,7 +22,13 @@ const locationMessageTemplate = document.querySelector('#location-message-templa
 const sidebarTemplate = document.querySelector('#sidebar-template').innerHTML
 
 // Options
-const { username, room } = Qs.parse(location.search, { ignoreQueryPrefix: true })
+const { username, room: requestedRoom } = Qs.parse(location.search, { ignoreQueryPrefix: true })
+const availableRooms = ['a', 'b', 'c']
+const normalizedRequestedRoom = typeof requestedRoom === 'string' ? requestedRoom.trim().toLowerCase() : ''
+const room = availableRooms.includes(normalizedRequestedRoom)
+    ? normalizedRequestedRoom
+    : availableRooms[0]
+let currentRoom
 
 const autoscroll = () => {
     // New message element
@@ -71,13 +77,26 @@ socket.on('locationMessage', (message) => {
 })
 
 socket.on('roomData', ({ room, users }) => {
-    // console.log(room)
-    // console.log(users)
     const html = Mustache.render(sidebarTemplate, {
-        room : 'Room: ' + room,
+        room: `${room.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())}`,
         users
     })
     document.querySelector('#sidebar').innerHTML = html
+    document.querySelector('#room-select').value = room
+    currentRoom = room
+})
+
+document.querySelector('#sidebar').addEventListener('change', (e) => {
+    if (e.target.id !== 'room-select') {
+        return
+    }
+
+    socket.emit('join', { username, room: e.target.value }, (error) => {
+        if (error) {
+            alert(error)
+            e.target.value = currentRoom
+        }
+    })
 })
 
 $messageForm.addEventListener('submit', (e) => {

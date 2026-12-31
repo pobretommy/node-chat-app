@@ -29,6 +29,45 @@ io.on('connection', (socket) => {
 
     // socket.on('join', ({ username, room }) => {
     socket.on('join', (options, callback) => {        
+        const currentUser = getUser(socket.id)
+
+        if (currentUser) {
+            if (typeof options.room !== 'string' || !options.room.trim()) {
+                return callback('Room is required!')
+            }
+
+            const room = options.room.trim().toLowerCase()
+            const existingUser = getUsersInRoom(room).find((user) => {
+                return user.id !== socket.id && user.username === currentUser.username
+            })
+
+            if (existingUser) {
+                return callback('Username is in use!')
+            }
+
+            if (room === currentUser.room) {
+                return callback()
+            }
+
+            const previousRoom = currentUser.room
+            socket.leave(previousRoom)
+            currentUser.room = room
+            socket.join(room)
+
+            io.to(previousRoom).emit('message', generateMessage('Admin', `${currentUser.username} has left!`))
+            io.to(previousRoom).emit('roomData', {
+                room: previousRoom,
+                users: getUsersInRoom(previousRoom)
+            })
+            socket.emit('message', generateMessage('Admin', `You joined ${room.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())}.`))
+            socket.broadcast.to(room).emit('message', generateMessage('Admin', `${currentUser.username} has joined!`))
+            io.to(room).emit('roomData', {
+                room,
+                users: getUsersInRoom(room)
+            })
+            return callback()
+        }
+
         const { error, user } = addUser({ id: socket.id, ...options })
 
         if (error) {
