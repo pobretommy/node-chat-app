@@ -4,6 +4,7 @@ const express = require('express')
 const socketio = require('socket.io')
 const Filter = require('bad-words')
 const { generateMessage, generateLocationMessage } = require('./utils/messages')
+const { addToHistory, getHistory } = require('./utils/history')
 const { isValidRoom, addUser, removeUser, getUser, getUsersInRoom } = require('./utils/users')
 
 const app = express()
@@ -64,6 +65,7 @@ io.on('connection', (socket) => {
 
             // Acknowledge first: the client clears the old room's messages before new ones arrive
             callback()
+            socket.emit('history', getHistory(room))
 
             io.to(previousRoom).emit('message', generateMessage('Admin', `${currentUser.username} has left!`))
             io.to(previousRoom).emit('roomData', {
@@ -86,6 +88,7 @@ io.on('connection', (socket) => {
         }
 
         socket.join(user.room)
+        socket.emit('history', getHistory(user.room))
 
         // socket.emit('message', generateMessage('Welcome!'))
         // socket.broadcast.to(user.room).emit('message', generateMessage(`${user.username} has joined!`))
@@ -133,7 +136,9 @@ io.on('connection', (socket) => {
         }
 
         // io.to('Center City').emit('message', generateMessage(message))
-        io.to(user.room).emit('message', generateMessage(user.username, message))        
+        const chatMessage = generateMessage(user.username, message)
+        addToHistory(user.room, chatMessage)
+        io.to(user.room).emit('message', chatMessage)
         callback()
     })
 
@@ -151,7 +156,9 @@ io.on('connection', (socket) => {
             return callback('Invalid location!')
         }
 
-        io.to(user.room).emit('locationMessage', generateLocationMessage(user.username, `https://google.com/maps?q=${latitude},${longitude}`))
+        const locationMessage = generateLocationMessage(user.username, `https://google.com/maps?q=${latitude},${longitude}`)
+        addToHistory(user.room, locationMessage)
+        io.to(user.room).emit('locationMessage', locationMessage)
         // io.emit('locationMessage', generateLocationMessage(`https://google.com/maps?q=${xcoords.latitude},${xcoords.longitude}`))
         // io.emit('message', `Location: ${xcoords.latitude}, ${xcoords.longitude}`)
         callback()

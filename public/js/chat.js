@@ -57,27 +57,56 @@ const autoscroll = () => {
     }
 }
 
-socket.on('message', (message) => {
-    console.log(message)
-    const html = Mustache.render(messageTemplate, {
-        username: message.username,        
-        message: message.text,
-        createdAt: moment(message.createdAt).format('h:mm a')
+const formatTime = (createdAt) => {
+    const time = moment(createdAt)
+    return time.isSame(moment(), 'day') ? time.format('h:mm a') : time.format('MMM D, h:mm a')
+}
 
+const renderMessage = (message) => {
+    const html = Mustache.render(messageTemplate, {
+        username: message.username,
+        message: message.text,
+        createdAt: formatTime(message.createdAt)
     })
-    $messages.insertAdjacentHTML('beforeend', html)    
-    autoscroll()    
+    $messages.insertAdjacentHTML('beforeend', html)
+}
+
+const renderLocationMessage = (message) => {
+    const html = Mustache.render(locationMessageTemplate, {
+        username: message.username,
+        url: message.url,
+        createdAt: formatTime(message.createdAt)
+    })
+    $messages.insertAdjacentHTML('beforeend', html)
+}
+
+socket.on('message', (message) => {
+    renderMessage(message)
+    autoscroll()
 })
 
 socket.on('locationMessage', (message) => {
-    console.log(message)
-    const html = Mustache.render(locationMessageTemplate, {
-        username: message.username,        
-        url: message.url,
-        createdAt: moment(message.createdAt).format('h:mm a')
+    renderLocationMessage(message)
+    autoscroll()
+})
+
+// Sent on every join, including rejoining after a dropped connection
+socket.on('history', (messages) => {
+    // Keep what is on screen if the server restarted and has no history
+    if (messages.length === 0) {
+        return
+    }
+
+    // Replace rather than append, so a rejoin doesn't show messages twice
+    $messages.innerHTML = ''
+    messages.forEach((message) => {
+        if (message.url) {
+            renderLocationMessage(message)
+        } else {
+            renderMessage(message)
+        }
     })
-    $messages.insertAdjacentHTML('beforeend', html)
-    autoscroll()    
+    $messages.scrollTop = $messages.scrollHeight
 })
 
 socket.on('roomData', ({ room, users }) => {
